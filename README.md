@@ -57,6 +57,7 @@ Other behavior:
 | Minimum battery to start a room | 30% |
 | Resume after recharge at | 80% |
 | Minimum area for a room to count as cleaned | 5 ft² |
+| Cleaning mode for away runs | Use the robot's current mode |
 | Poll interval while active | 20 s |
 | Start timeout (then retry once) | 240 s |
 
@@ -102,6 +103,12 @@ Delete the simulator once you're done testing.
 - Mid-room mop washes (states 26, 33, 23) are not counted as a finished room.
 - Dock-now on arrival works, and the unfinished room stays next in line.
 - A full afternoon session exposed the v1.1 bug that v1.2 fixes. In vacuum-then-mop mode the robot reports `returning dock`, `going to wash the mop` or `emptying dust bin` mid-room. v1.1 took those as "done", so it marked rooms cleaned too early. One room command sent during a dock visit was ignored. A closed-off room (0 ft²) was counted as cleaned.
+
+## Vacuum-only away runs
+
+Set **Cleaning mode for away runs** to **Vacuum only** to make every away run vacuum-only, whatever mode you last used in the Roborock app. The app sends each room with the mop water set to Off, which the robot treats as Vacuum mode. This was confirmed on a Qrevo Edge: the Roborock app switched from "Vac then Mop" to "Vacuum".
+
+The setting stays on the robot, so after an away run the Roborock app shows Vacuum. Pick your mopping mode in the Roborock app when you start a manual mopping run.
 
 ## Maintenance
 

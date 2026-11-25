@@ -20,7 +20,7 @@ metadata {
         attribute "error", "string"
         attribute "cleanArea", "number"
         attribute "cleanTime", "number"
-        command "appRoomClean", [[name: "Room IDs*", type: "STRING"]]
+        command "appRoomClean", [[name: "Room IDs*", type: "STRING"], [name: "MopWater", type: "STRING"]]
         command "appDock"
         command "setBatteryLevel", [[name: "Level*", type: "NUMBER"]]
         command "simulateError"
@@ -60,7 +60,8 @@ private Integer half() { Math.max(4, ((roomSecs ?: 30) as Integer).intdiv(2)) }
 private void clock(Integer v) { sendEvent(name: "cleanTime", value: v, unit: "min") }
 private void area(Integer v)  { sendEvent(name: "cleanArea", value: v, unit: "ft²") }
 
-def appRoomClean(String rooms) {
+def appRoomClean(String rooms, String mopWater = null) {
+    if (mopWater) log.info "SIM: mop water set to ${mopWater}"
     if (state.midDock) {                                   // real robot: accepted, then ignored
         log.info "SIM: command for ${rooms} accepted, but carrying on with the current job"
         return

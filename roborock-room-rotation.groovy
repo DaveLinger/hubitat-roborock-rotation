@@ -14,13 +14,16 @@
  *  keep in_cleaning on, so they don't end the room. A job that covered almost no floor (door closed,
  *  room unreachable) isn't counted, so that room stays first in line.
  *
+ *  Optional vacuum-only mode sends each room with the mop water set to Off, which the robot treats as
+ *  Vacuum mode (confirmed on a Qrevo Edge 2026-11-25). That setting stays on the robot afterwards.
+ *
  *  Works with bloodtick's "Roborock Robot Vacuum" driver (attributes: state, switch, battery, rooms,
  *  healthStatus, error, cleanArea, cleanTime; commands: appRoomClean, appDock, refresh).
  */
 import groovy.json.JsonSlurper
 import groovy.transform.Field
 
-@Field static final String APP_VERSION = "1.2.0"
+@Field static final String APP_VERSION = "1.3.0"
 // Robot states (driver reports them lowercased)
 @Field static final List CLEANING_STATES = ["room clean", "cleaning"]
 // Anything at or heading to the dock. Mid-room these come with in_cleaning still on.
@@ -75,6 +78,7 @@ def mainPage() {
         }
 
         section("Behavior") {
+            input "cleanMode", "enum", title: "Cleaning mode for away runs", options: ["robot": "Use the robot's current mode (set in the Roborock app)", "vacuum": "Vacuum only (the robot stays in Vacuum mode afterwards)"], defaultValue: "robot", required: true
             input "prioritySkipHours", "number", title: "Skip the \"always first\" rooms if this app cleaned them within the last N hours (0 = every time you leave)", defaultValue: 0, range: "0..168"
             input "minStartBattery", "number", title: "Don't start a room below this battery % (waits to charge)", defaultValue: 30, range: "5..100"
             input "resumeBattery", "number", title: "When waiting to charge, continue once battery reaches %", defaultValue: 80, range: "5..100"
@@ -380,8 +384,10 @@ void startRoom(String id) {
     state.prevClock = safeInt(vac.currentValue("cleanTime")) ?: 0
     state.resendCurrent = false
     state.verifyStart = false
-    logInfo "Sending ${roomName(id)} (segment ${id}), attempt ${state.startAttempts}"
-    vac.appRoomClean(id)
+    Boolean vacOnly = (cleanMode == "vacuum")
+    logInfo "Sending ${roomName(id)} (segment ${id}${vacOnly ? ', vacuum only' : ''}), attempt ${state.startAttempts}"
+    if (vacOnly) vac.appRoomClean(id, "OFF")   // mop water Off = Vacuum mode
+    else vac.appRoomClean(id)
     runIn(timeoutSecs(), "checkStarted")
     schedulePoll()
     updateLabel()
