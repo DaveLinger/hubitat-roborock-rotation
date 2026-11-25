@@ -9,16 +9,25 @@
  *  - Trigger switch OFF (you came home)   -> either finish the current room then dock,
  *                                            or dock right away (the unfinished room goes first next time)
  *
+ *  A room counts as done only when the robot's cleaning job ends (the driver's switch = in_cleaning
+ *  goes off). Trips back to the dock partway through a room (mop swap/wash, bin empty, recharge)
+ *  keep in_cleaning on, so they don't end the room. A job that covered almost no floor (door closed,
+ *  room unreachable) isn't counted, so that room stays first in line.
+ *
  *  Works with bloodtick's "Roborock Robot Vacuum" driver (attributes: state, switch, battery, rooms,
- *  healthStatus, error; commands: appRoomClean, appDock, refresh).
+ *  healthStatus, error, cleanArea, cleanTime; commands: appRoomClean, appDock, refresh).
  */
 import groovy.json.JsonSlurper
 import groovy.transform.Field
 
-@Field static final String APP_VERSION = "1.1.1"
+@Field static final String APP_VERSION = "1.2.0"
 // Robot states (driver reports them lowercased)
 @Field static final List CLEANING_STATES = ["room clean", "cleaning"]
-@Field static final List HOME_STATES     = ["returning dock", "docking", "charging", "charged", "idle", "sleeping", "emptying dust bin"]
+// Anything at or heading to the dock. Mid-room these come with in_cleaning still on.
+@Field static final List DOCK_STATES     = ["returning dock", "docking", "charging", "charged", "idle", "sleeping",
+                                            "emptying dust bin", "going to wash the mop", "washing the mop",
+                                            "attaching the mop", "detaching the mop", "33", "34"]
+@Field static final List PARKED_STATES   = ["charging", "charged", "idle", "sleeping"]
 @Field static final List ERROR_STATES    = ["in error", "charging error"]
 @Field static final List ACTIVE_PHASES   = ["starting", "cleaning", "finishing"]
 
@@ -69,7 +78,7 @@ def mainPage() {
             input "prioritySkipHours", "number", title: "Skip the \"always first\" rooms if this app cleaned them within the last N hours (0 = every time you leave)", defaultValue: 0, range: "0..168"
             input "minStartBattery", "number", title: "Don't start a room below this battery % (waits to charge)", defaultValue: 30, range: "5..100"
             input "resumeBattery", "number", title: "When waiting to charge, continue once battery reaches %", defaultValue: 80, range: "5..100"
-            input "lowBattery", "number", title: "A return to the dock below this battery % is a recharge, not a finished room", defaultValue: 25, range: "0..100"
+            input "minRoomArea", "number", title: "Count a room as cleaned only if the robot covered at least this much floor (ft² or m², as the robot reports)", defaultValue: 5, range: "0..1000"
             input "skipHours", "number", title: "Skip rotating rooms this app cleaned within the last N hours (0 = never skip)", defaultValue: 0, range: "0..168"
             input "pollSecs", "number", title: "While cleaning, ask the robot for fresh status every N seconds (0 = off)", defaultValue: 20, range: "0..300"
             input "startTimeoutSecs", "number", title: "If the robot hasn't started a room after N seconds, retry once", defaultValue: 240, range: "60..900"
@@ -78,6 +87,7 @@ def mainPage() {
         section("Maintenance") {
             input "btnSkip", "button", title: "Skip the next room (mark it cleaned now)"
             input "btnReset", "button", title: "Reset (forget all clean times)"
+            if (roomsMap()) input "forgetRooms", "enum", title: "Mark these rooms as not cleaned (applies when you click Done)", options: roomsMap(), multiple: true, required: false
             input "logEnable", "bool", title: "Log activity", defaultValue: true
         }
     }
@@ -90,6 +100,14 @@ def installed() { initialize() }
 def updated() {
     unsubscribe()
     unschedule()
+    List forget = (forgetRooms ?: []).collect { it.toString() }
+    if (forget) {
+        Map lc = state.lastCleaned ?: [:]
+        forget.each { lc.remove(it) }
+        state.lastCleaned = lc
+        addHistory("Marked as not cleaned: ${forget.collect { roomName(it) }.join(', ')}")
+        app.removeSetting("forgetRooms")
+    }
     initialize()
 }
 
@@ -97,6 +115,7 @@ def initialize() {
     // settings and state from v1.0 (fixed ordered list + pointer)
     ["roomCount", "room1", "room2", "room3", "room4", "room5", "room6", "room7", "room8", "room9", "room10"].each { app.removeSetting(it) }
     state.remove("pointer"); state.remove("sessionCount")
+    app.removeSetting("lowBattery")       // v1.1: replaced by the in_cleaning check
 
     if (state.phase == null) state.phase = "idle"
     if (state.lastCleaned == null) state.lastCleaned = [:]
@@ -106,9 +125,11 @@ def initialize() {
     if (vac) {
         subscribe(vac, "state", vacStateHandler)
         subscribe(vac, "switch", vacSwitchHandler)
+        subscribe(vac, "cleanTime", cleanTimeHandler)
     }
     // re-arm timers lost by unschedule()
     if (state.phase == "starting") runIn(timeoutSecs(), "checkStarted")
+    if (state.verifyStart) runIn(120, "verifyTimeout")
     if (state.phase == "waitCharge") runIn(300, "checkBattery")
     if (state.phase in ACTIVE_PHASES) schedulePoll()
     updateLabel()
@@ -195,6 +216,7 @@ def vacStateHandler(evt) {
             state.startAttempts = 0
             unschedule("checkStarted")
             addHistory("Cleaning ${roomName(state.currentRoom)}")
+            beginVerify()
             updateLabel()
         }
         return
@@ -202,12 +224,18 @@ def vacStateHandler(evt) {
     // cleaning / finishing
     if (s in ERROR_STATES) {
         problem("Robot reports '${s}' (${vac.currentValue('error') ?: 'no detail'}) while cleaning ${roomName(state.currentRoom)}")
-    } else if (s in HOME_STATES) {
-        if (battery() >= ((lowBattery ?: 25) as Integer)) {
-            roomFinished("robot is '${s}'")
-        } else {
-            logInfo "Robot is '${s}' at ${battery()}% battery; treating as a recharge, waiting for it to resume"
+    } else if (s in CLEANING_STATES) {
+        state.dockedSince = null
+        state.midRoomNoted = false
+    } else if (s in DOCK_STATES) {
+        if (vac.currentValue("switch") == "off") {
+            roomEnded("robot is '${s}' and its cleaning job ended")
+            return
         }
+        // in_cleaning is still on: either the job-ended signal is a moment behind, or this is a
+        // mid-room trip (mop swap/wash, bin empty, recharge). Wait for the switch to decide.
+        if (s in PARKED_STATES && !state.dockedSince) state.dockedSince = now()
+        runIn(45, "noteMidRoom")
     }
 }
 
@@ -218,20 +246,80 @@ def vacSwitchHandler(evt) {
     if (evt.value == "off" && state.phase in ["cleaning", "finishing"]) {
         String s = vac.currentValue("state")?.toLowerCase()
         if (s in CLEANING_STATES) logInfo "Ignoring a stale 'cleaning job ended' signal (robot still reports '${s}')"
-        else roomFinished("cleaning job ended")
+        else roomEnded("cleaning job ended")
     }
 }
 
-void roomFinished(String why) {
+// A new room's clock should start near 0. If it keeps counting up from the previous job, the robot
+// carried on with that job and ignored the new room.
+def cleanTimeHandler(evt) {
+    if (!state.verifyStart || !(state.phase in ["cleaning", "finishing"])) return
+    Integer v = safeInt(evt.value)
+    if (v == null) return
+    if (v <= 2) {
+        state.verifyStart = false
+        unschedule("verifyTimeout")
+    } else if (v > ((state.prevClock ?: 0) as Integer)) {
+        state.verifyStart = false
+        unschedule("verifyTimeout")
+        state.resendCurrent = true
+        addHistory("Robot is still on its previous job (clock at ${v} min), not ${roomName(state.currentRoom)}; will send it again when that job ends")
+    }   // equal or lower than the old clock: a late update from the previous job; keep waiting
+}
+
+void beginVerify() {
+    Integer ct = safeInt(vac.currentValue("cleanTime"))
+    if (ct == null || ct <= 2) { state.verifyStart = false; return }
+    state.verifyStart = true
+    runIn(120, "verifyTimeout")
+}
+
+def verifyTimeout() { state.verifyStart = false }
+
+def noteMidRoom() {
+    if (!(state.phase in ["cleaning", "finishing"]) || state.midRoomNoted) return
+    String s = vac.currentValue("state")?.toLowerCase()
+    if (vac.currentValue("switch") == "on" && !(s in CLEANING_STATES)) {
+        state.midRoomNoted = true
+        addHistory("Robot went back to the dock partway through ${roomName(state.currentRoom)} ('${s}', ${battery()}%); waiting for it to finish the room")
+    }
+}
+
+void roomEnded(String why) {
+    unschedule("noteMidRoom")
+    unschedule("verifyTimeout")
+    state.dockedSince = null
+    state.midRoomNoted = false
+    state.verifyStart = false
     String id = state.currentRoom
-    Map lc = state.lastCleaned ?: [:]
-    lc[id] = now()
-    state.lastCleaned = lc
+
+    if (state.resendCurrent) {                        // that was the previous job ending, not this room
+        state.resendCurrent = false
+        if (state.phase == "finishing") { endSession("you came home before ${roomName(id)} started"); return }
+        addHistory("Previous job ended; sending ${roomName(id)} again")
+        state.startAttempts = 0
+        startRoom(id)
+        return
+    }
+
+    Double area = safeNum(vac.currentValue("cleanArea"))
+    String unit = vac.currentState("cleanArea")?.unit ?: "ft²"
+    Integer minArea = (minRoomArea == null ? 5 : minRoomArea) as Integer
+    String areaText = area == null ? "" : ", ${fmt(area)} ${unit}"
     state.sessionDone = ((state.sessionDone ?: []) + [id]).unique()
-    addHistory("Finished ${roomName(id)} (${why})")
+    Boolean counted = !(area != null && area < minArea)
+    if (counted) {
+        Map lc = state.lastCleaned ?: [:]
+        lc[id] = now()
+        state.lastCleaned = lc
+        addHistory("Finished ${roomName(id)} (${why}${areaText})")
+    } else {
+        log.warn "Roborock Room Rotation: couldn't clean ${roomName(id)}"
+        addHistory("Couldn't clean ${roomName(id)}: the job ended after ${fmt(area)} ${unit} (door closed or room blocked?). It stays first in line")
+    }
 
     if (state.phase == "finishing") {
-        endSession("finished the last room after you got home")
+        endSession(counted ? "finished the last room after you got home" : "the last room couldn't be cleaned")
     } else {
         nextOrFinish()
     }
@@ -289,6 +377,9 @@ void startRoom(String id) {
     state.phase = "starting"
     state.currentRoom = id
     state.startAttempts = (state.startAttempts ?: 0) + 1
+    state.prevClock = safeInt(vac.currentValue("cleanTime")) ?: 0
+    state.resendCurrent = false
+    state.verifyStart = false
     logInfo "Sending ${roomName(id)} (segment ${id}), attempt ${state.startAttempts}"
     vac.appRoomClean(id)
     runIn(timeoutSecs(), "checkStarted")
@@ -326,7 +417,20 @@ void schedulePoll() {
 def pollVac() {
     if (!(state.phase in ACTIVE_PHASES)) return
     if (vac?.hasCommand("refresh")) vac.refresh()
+    checkStall()
     schedulePoll()
+}
+
+// Safety net: parked and fully charged for 30 minutes with the job still "on" means the job-ended
+// signal was missed (a robot recharging mid-room resumes well before this).
+void checkStall() {
+    if (!(state.phase in ["cleaning", "finishing"]) || !state.dockedSince) return
+    String s = vac.currentValue("state")?.toLowerCase()
+    if (!(s in PARKED_STATES)) { state.dockedSince = null; return }
+    if (battery() >= 95 && now() - (state.dockedSince as Long) > 30 * 60000L) {
+        addHistory("Robot has sat on the dock for 30 minutes without finishing ${roomName(state.currentRoom)}; treating the job as over")
+        roomEnded("robot stayed docked")
+    }
 }
 
 void sendDock() {
@@ -335,6 +439,12 @@ void sendDock() {
 }
 
 void endSession(String reason) {
+    unschedule("noteMidRoom")
+    unschedule("verifyTimeout")
+    state.dockedSince = null
+    state.midRoomNoted = false
+    state.verifyStart = false
+    state.resendCurrent = false
     unschedule("checkStarted")
     unschedule("checkBattery")
     unschedule("pollVac")
@@ -385,6 +495,10 @@ String roomName(String id) { id ? (roomsMap()[id] ?: "segment ${id}") : "none" }
 Integer battery() { ((vac?.currentValue("battery") ?: 0) as Integer) }
 
 Integer timeoutSecs() { ((startTimeoutSecs ?: 240) as Integer) }
+
+Integer safeInt(v) { try { return v == null ? null : (v as BigDecimal).intValue() } catch (e) { return null } }
+Double safeNum(v)  { try { return v == null ? null : (v as BigDecimal).doubleValue() } catch (e) { return null } }
+String fmt(Double d) { d == null ? "?" : (d == Math.floor(d) ? "${d.intValue()}" : String.format("%.1f", d)) }
 
 String nextRoomName() { roomName(pickNextRoom([])) }
 

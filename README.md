@@ -15,12 +15,15 @@ Apple Home sees one virtual switch:
 
 Each room is cleaned at most once per departure. When every room is done, the session ends and the app turns the trigger switch off, so the next "on" from Apple Home counts as a new departure.
 
-Each room is sent as its own job (`app_segment_clean`). A room counts as finished in either case:
+Each room is sent as its own job (`app_segment_clean`).
 
-- the robot heads home with healthy battery
-- the cleaning job ends while the robot isn't cleaning
+**When a room counts as done:** only when the robot's cleaning job ends, meaning the driver's `switch` (Roborock's `in_cleaning` flag) turns off. Robots in vacuum-then-mop mode go back to the dock partway through a room to empty the bin and swap or wash mops. A robot that runs low also goes back to recharge mid-room. During those trips `in_cleaning` stays on, so they don't end the room. On a real finish the flag turns off in the same second the robot heads home. The app sends the next room right then, so the robot turns around instead of docking.
 
-The next room is sent right away, so the robot turns around instead of docking. Other behavior:
+**Rooms the robot couldn't reach:** a job that ends having covered less than the minimum area (default 5 ft²) isn't counted as cleaned. This usually means a closed door or a blocked room. The room is logged as "couldn't clean", skipped for the rest of that departure, and stays first in line.
+
+**Ignored commands:** the app checks that the robot actually started the room. A new job's cleaning clock starts near 0. If the clock keeps counting up from the previous job, the robot ignored the new room, so the app re-sends it once that job ends.
+
+Other behavior:
 
 - **Low battery:** it waits for a recharge before starting the next room.
 - **Failed start:** it retries once.
@@ -53,17 +56,25 @@ The next room is sent right away, so the robot turns around instead of docking. 
 |---|---|
 | Minimum battery to start a room | 30% |
 | Resume after recharge at | 80% |
-| Robot counts as "home for low battery" below | 25% |
+| Minimum area for a room to count as cleaned | 5 ft² |
 | Poll interval while active | 20 s |
 | Start timeout (then retry once) | 240 s |
 
 ## Testing without the robot
 
-`simulated-roborock.groovy` is a driver that mimics the Roborock driver's attributes and commands. It does a fake mop pre-wash, cleans each room in 30 s, drains battery, returns, and docks. It also has commands to simulate:
+`simulated-roborock.groovy` is a driver that mimics the Roborock driver's attributes and commands, including `cleanArea` and `cleanTime`. It cleans each room in 30 s, drains battery, returns, and docks.
+
+Its preferences add two modes:
+
+- **Vacuum-then-mop:** the robot goes back to the dock mid-room with `in_cleaning` still on. A room sent during that visit is ignored, as on the real robot.
+- **Blocked room:** the job for one segment ends after 0 ft².
+
+It also has commands to simulate:
 
 - errors
 - a low-battery return mid-room
 - a late "job ended" signal
+- the robot ignoring the next room and resuming an old job
 
 The app passed 8 scenarios against it:
 
@@ -76,13 +87,26 @@ The app passed 8 scenarios against it:
 - priority and excluded rooms
 - a stale-signal race
 
-Delete the simulator once the real robot is set up.
+v1.2 passed 4 more scenarios against it:
+
+- a full vacuum-then-mop session with a blocked room
+- an ignored room that gets re-sent
+- coming home during a mid-room dock visit, with finish-first on
+- a low-battery return mid-room plus a stale signal
+
+Delete the simulator once you're done testing.
 
 ## Verified on a real Qrevo Edge (2026-11-25)
 
 - Status updates arrive live over MQTT. The hand-off to the next room happened in the same second the robot started heading home.
 - Mid-room mop washes (states 26, 33, 23) are not counted as a finished room.
 - Dock-now on arrival works, and the unfinished room stays next in line.
+- A full afternoon session exposed the v1.1 bug that v1.2 fixes. In vacuum-then-mop mode the robot reports `returning dock`, `going to wash the mop` or `emptying dust bin` mid-room. v1.1 took those as "done", so it marked rooms cleaned too early. One room command sent during a dock visit was ignored. A closed-off room (0 ft²) was counted as cleaned.
+
+## Maintenance
+
+- **Mark these rooms as not cleaned:** pick rooms and click Done. Their last-cleaned time is cleared, so they go back to the front of the rotation.
+- **Skip the next room / Reset:** buttons on the app page.
 
 ## Driver patch
 
