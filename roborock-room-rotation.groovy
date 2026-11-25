@@ -6,6 +6,7 @@
  *
  *  - Trigger switch ON  (you left)        -> start the next room in the rotation
  *  - A room finishes while still away     -> mark it done, start the next room
+ *  - Robot already on a job you started   -> leave it alone for this whole departure
  *  - Trigger switch OFF (you came home)   -> either finish the current room then dock,
  *                                            or dock right away (the unfinished room goes first next time)
  *
@@ -23,7 +24,7 @@
 import groovy.json.JsonSlurper
 import groovy.transform.Field
 
-@Field static final String APP_VERSION = "1.3.0"
+@Field static final String APP_VERSION = "1.4.0"
 // Robot states (driver reports them lowercased)
 @Field static final List CLEANING_STATES = ["room clean", "cleaning"]
 // Anything at or heading to the dock. Mid-room these come with in_cleaning still on.
@@ -182,6 +183,10 @@ void startSession() {
     if (!vac) { problem("No vacuum selected"); endSession("not set up"); return }
     if (!priorityList() && !rotationList()) { problem("No rooms to clean (room list empty or everything excluded)"); endSession("not set up"); return }
     if (vac.currentValue("healthStatus") == "offline") { problem("Vacuum is offline"); endSession("vacuum offline"); return }
+    if (vac.currentValue("switch") == "on") {         // in_cleaning: a run you started yourself
+        addHistory("You left, but the robot is already running a job you started ('${vac.currentValue("state")}'); leaving it alone this time")
+        return                                        // stays idle, so coming home won't touch the robot either
+    }
 
     state.sessionDone = []
     state.sessionStart = now()

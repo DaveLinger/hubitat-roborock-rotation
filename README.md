@@ -25,6 +25,7 @@ Each room is sent as its own job (`app_segment_clean`).
 
 Other behavior:
 
+- **A run you started yourself:** if the robot is already cleaning when you leave, the app leaves it alone for that whole trip. It doesn't send rooms, and it doesn't dock the robot when you get home.
 - **Low battery:** it waits for a recharge before starting the next room.
 - **Failed start:** it retries once.
 - **While cleaning:** it polls the robot every 20 s.
