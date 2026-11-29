@@ -33,7 +33,7 @@ Other behavior:
 ## Requirements
 
 - Hubitat hub (built and tested on a C-7, firmware 2.5.3)
-- [bloodtick's Roborock Robot Vacuum driver](https://github.com/bloodtick/Hubitat/tree/main/roborockRobotVacuum), v1.1.12 or newer (needed for email-code sign-in)
+- [bloodtick's Roborock Robot Vacuum driver](https://github.com/bloodtick/Hubitat/tree/main/roborockRobotVacuum), v1.1.12 or newer for email-code sign-in; v1.1.14 or newer also names the mop attach/detach states
 - Two virtual switches: a trigger ("Vacuum While Away") and, optionally, a "Finish Room First" toggle
 - HomeKit Bridge (built-in app) to expose the switches to Apple Home
 
@@ -116,11 +116,6 @@ The setting stays on the robot, so after an away run the Roborock app shows Vacu
 - **Mark these rooms as not cleaned:** pick rooms and click Done. Their last-cleaned time is cleared, so they go back to the front of the rotation.
 - **Skip the next room / Reset:** buttons on the app page.
 
-## Driver patch
+## Mop state names
 
-`driver-patches/roborock-states-33-34.patch` names two states the Qrevo reports that the driver doesn't know:
-
-- 33: "Attaching the mop"
-- 34: "Detaching the mop"
-
-It's submitted upstream as [bloodtick/Hubitat#34](https://github.com/bloodtick/Hubitat/pull/34). Until that's merged, re-apply it after updating the driver. It only changes log text; the app works with or without it.
+The Qrevo reports two states older driver versions didn't name: 33 "Attaching the mop" and 34 "Detaching the mop". They were proposed upstream in [bloodtick/Hubitat#34](https://github.com/bloodtick/Hubitat/pull/34) and added to the driver in v1.1.14. They only change log text, so the app works with any driver version from v1.1.12 on.
