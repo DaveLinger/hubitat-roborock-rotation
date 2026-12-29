@@ -234,6 +234,13 @@ Version 1.4.1 changed the app's namespace from `dave` to `davelinger`. Paste the
 existing entry in **Apps Code** and save, which keeps your settings. Then use **Match Up** in HPM to
 link that copy, so HPM can update it without installing a second one.
 
+If Match Up doesn't find it, go to HPM's **Package Manager Settings**, choose **Add a Custom
+Repository**, and paste the address below. Then run Match Up again with **Fast Match** turned off.
+
+```text
+https://raw.githubusercontent.com/DaveLinger/hubitat-roborock-rotation/main/repository.json
+```
+
 </details>
 
 ### 4. Connect Apple Home
