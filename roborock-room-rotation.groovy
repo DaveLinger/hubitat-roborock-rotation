@@ -24,7 +24,7 @@
 import groovy.json.JsonSlurper
 import groovy.transform.Field
 
-@Field static final String APP_VERSION = "1.4.0"
+@Field static final String APP_VERSION = "1.4.1"
 // Robot states (driver reports them lowercased)
 @Field static final List CLEANING_STATES = ["room clean", "cleaning"]
 // Anything at or heading to the dock. Mid-room these come with in_cleaning still on.
@@ -37,7 +37,7 @@ import groovy.transform.Field
 
 definition(
     name: "Roborock Room Rotation",
-    namespace: "dave",
+    namespace: "davelinger",
     author: "Dave (written with Claude)",
     description: "Clean rooms one at a time while away; resume the rotation where it left off.",
     category: "Convenience",

@@ -1,0 +1,28 @@
+{
+    "packageName": "Roborock Room Rotation",
+    "author": "DaveLinger",
+    "documentationLink": "https://github.com/DaveLinger/hubitat-roborock-rotation#readme",
+    "minimumHEVersion": "2.3.9",
+    "dateReleased": "2026-12-29",
+    "version": "1.4.1",
+    "releaseNotes": "1.4.1 First Hubitat Package Manager release. Requires bloodtick's Roborock Robot Vacuum driver (1.1.12 or newer), installed separately.",
+    "apps": [
+        {
+            "id": "97a08b29-8ee0-4930-bc38-3a5d8f00c870",
+            "name": "Roborock Room Rotation",
+            "namespace": "davelinger",
+            "location": "https://raw.githubusercontent.com/DaveLinger/hubitat-roborock-rotation/main/roborock-room-rotation.groovy",
+            "required": true,
+            "oauth": false
+        }
+    ],
+    "drivers": [
+        {
+            "id": "863cd9b9-4897-480c-93aa-4e838096b09c",
+            "name": "Simulated Roborock (test)",
+            "namespace": "davelinger",
+            "location": "https://raw.githubusercontent.com/DaveLinger/hubitat-roborock-rotation/main/simulated-roborock.groovy",
+            "required": false
+        }
+    ]
+}

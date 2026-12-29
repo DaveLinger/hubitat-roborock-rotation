@@ -1,0 +1,18 @@
+{
+    "author": "DaveLinger",
+    "gitHubUrl": "https://github.com/DaveLinger/hubitat-roborock-rotation",
+    "packages": [
+        {
+            "id": "ef92b90f-96ee-4480-998d-aa4e044a023b",
+            "name": "Roborock Room Rotation",
+            "category": "Convenience",
+            "location": "https://raw.githubusercontent.com/DaveLinger/hubitat-roborock-rotation/main/packageManifest.json",
+            "description": "Cleans with a Roborock one room at a time while you're away, and picks up where it left off next time. Requires bloodtick's Roborock Robot Vacuum driver, installed separately.",
+            "tags": [
+                "Cleaning Devices",
+                "Automations & Groups",
+                "Presence & Location"
+            ]
+        }
+    ]
+}

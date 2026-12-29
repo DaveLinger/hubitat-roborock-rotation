@@ -9,7 +9,7 @@
  *  ignored; the robot carries on with the old job and its clock keeps counting.
  */
 metadata {
-    definition(name: "Simulated Roborock (test)", namespace: "dave", author: "Dave (written with Claude)") {
+    definition(name: "Simulated Roborock (test)", namespace: "davelinger", author: "Dave (written with Claude)") {
         capability "Actuator"
         capability "Battery"
         capability "Switch"

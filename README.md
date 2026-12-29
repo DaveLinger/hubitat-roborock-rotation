@@ -189,7 +189,8 @@ sends no rooms and doesn't dock the robot when you get home.
 ### 1. Install the Roborock driver
 
 Install [bloodtick's Roborock Robot Vacuum driver](https://github.com/bloodtick/Hubitat/tree/main/roborockRobotVacuum)
-(v1.1.12 or newer) and create a device with it.
+(v1.1.12 or newer) and create a device with it. In Hubitat Package Manager (HPM), it's listed as
+**Roborock Robot Vacuum**. This app doesn't include the driver, so install it first.
 
 Roborock sign-in needs an emailed code; a password alone fails.
 
@@ -207,10 +208,33 @@ Roborock sign-in needs an emailed code; a password alone fails.
 
 ### 3. Install the app
 
-1. In Hubitat, go to **Apps Code → New App**, paste in
-   [`roborock-room-rotation.groovy`](roborock-room-rotation.groovy) and save.
-2. Go to **Apps → Add User App → Roborock Room Rotation**.
-3. Pick the robot and the two switches, then set your never-clean and always-first rooms.
+**With Hubitat Package Manager** (it can tell you about updates):
+
+1. In HPM, choose **Install → From a URL** and paste:
+
+   ```text
+   https://raw.githubusercontent.com/DaveLinger/hubitat-roborock-rotation/main/packageManifest.json
+   ```
+
+2. Leave the optional **Simulated Roborock (test)** driver unselected unless you want to
+   [test without the robot](#testing-without-the-robot).
+
+**Or by hand:** go to **Apps Code → New App**, paste in
+[`roborock-room-rotation.groovy`](roborock-room-rotation.groovy) and save.
+
+Then, either way:
+
+1. Go to **Apps → Add User App → Roborock Room Rotation**.
+2. Pick the robot and the two switches, then set your never-clean and always-first rooms.
+
+<details>
+<summary><b>Already installed it by hand?</b></summary>
+
+Version 1.4.1 changed the app's namespace from `dave` to `davelinger`. Paste the new code over your
+existing entry in **Apps Code** and save, which keeps your settings. Then use **Match Up** in HPM to
+link that copy, so HPM can update it without installing a second one.
+
+</details>
 
 ### 4. Connect Apple Home
 
@@ -314,6 +338,9 @@ v1.1.14. They only affect log text; the app works with any driver from v1.1.12 o
 hubitat-roborock-rotation/
 ├── roborock-room-rotation.groovy   # the Hubitat app
 ├── simulated-roborock.groovy       # test driver that stands in for the robot
+├── packageManifest.json            # what Hubitat Package Manager installs
+├── repository.json                 # package listing for Hubitat Package Manager
+├── LICENSE
 └── README.md
 ```
 
@@ -322,3 +349,7 @@ hubitat-roborock-rotation/
 - [bloodtick](https://github.com/bloodtick/Hubitat) for the Roborock driver this app drives.
 - [python-roborock](https://github.com/Python-roborock/python-roborock) for documenting Roborock's
   state codes.
+
+## License
+
+[Apache 2.0](LICENSE)
