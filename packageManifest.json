@@ -4,9 +4,9 @@
     "communityLink": "https://community.hubitat.com/t/release-roborock-room-rotation-opportunistic-per-room-cleaning-with-rules/168438",
     "documentationLink": "https://github.com/DaveLinger/hubitat-roborock-rotation#readme",
     "minimumHEVersion": "2.3.9",
-    "dateReleased": "2026-12-29",
-    "version": "1.4.1",
-    "releaseNotes": "1.4.1 First Hubitat Package Manager release. Requires bloodtick's Roborock Robot Vacuum driver (1.1.12 or newer), installed separately.",
+    "dateReleased": "2026-12-30",
+    "version": "1.4.2",
+    "releaseNotes": "1.4.2 Stops and alerts you if the robot's room numbers or names change (for example after remapping), instead of cleaning the wrong room, and can match your settings to the new numbers by room name.\n1.4.1 First Hubitat Package Manager release. Requires bloodtick's Roborock Robot Vacuum driver (1.1.12 or newer), installed separately.",
     "apps": [
         {
             "id": "97a08b29-8ee0-4930-bc38-3a5d8f00c870",

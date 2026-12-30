@@ -163,6 +163,22 @@ sends no rooms and doesn't dock the robot when you get home.
 </details>
 
 <details>
+<summary><b>Rooms that change on the map</b></summary>
+
+Remapping your home can give rooms new numbers, and the robot is told which room to clean by number.
+The app remembers which name goes with each number. If one no longer matches, or a room is gone, it
+sends nothing more and alerts you. The app page then shows what changed and lets you choose:
+
+- **Match by room name**, when rooms got new numbers. Your room choices and clean times move with them.
+- **Keep the same numbers**, when you only renamed or removed rooms.
+- **Start over** with no room choices or clean times.
+
+A room that's simply new joins the rotation without stopping anything. If the robot's room list goes
+missing for a while, the app uses the last one it saw.
+
+</details>
+
+<details>
 <summary><b>Everything else</b></summary>
 
 - **Low battery:** below 30% it waits on the dock for a recharge to 80% before starting the next room.
@@ -308,12 +324,14 @@ and every scenario runs in seconds without the robot moving.
 | A low-battery recharge mid-room | Command |
 | The robot ignoring a room | Command: the old job carries on instead |
 | A late "job ended" signal | Command |
+| Rooms renumbered, renamed, added or removed | Command: set a new room list |
 | An error | Command |
 
 Scenarios that passed against it: dock now and finish first on arrival, a full lap of the house,
 waiting for a recharge, a mid-room recharge, errors, always-first and never-clean rooms, a blocked
 room, an ignored room that gets sent again, arriving during a mid-room dock visit, leaving during a
-run you started, and vacuum-only mode. Delete the simulator and test switches when you're done.
+run you started, vacuum-only mode, and rooms renumbered, renamed, removed or added, including
+mid-run. Delete the simulator and test switches when you're done.
 
 ---
 
@@ -328,6 +346,7 @@ run you started, and vacuum-only mode. Delete the simulator and test switches wh
 | Blocked rooms ("couldn't clean") | ✅ Live: the laundry room (door shut), 0 ft², not counted and first in line next trip (2026-11-27) |
 | Vacuum-only away runs | ✅ Live: the robot leaves its mops on the dock (2026-11-27) |
 | Runs you started yourself are left alone | ✅ Simulator. On the real robot, one manual run was left alone with no departure overlapping it |
+| Stopping when room numbers or names change | ✅ Simulator |
 | Ignored-command detection and re-send | ✅ Simulator, plus the real-robot behavior it's based on (2026-11-25) |
 
 ### Mop state names

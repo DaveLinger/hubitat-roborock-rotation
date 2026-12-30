@@ -18,13 +18,16 @@
  *  Optional vacuum-only mode sends each room with the mop water set to Off, which the robot treats as
  *  Vacuum mode (confirmed on a Qrevo Edge 2026-11-25). That setting stays on the robot afterwards.
  *
+ *  Everything is stored by the robot's room numbers. Remapping can give rooms new numbers, so the app also
+ *  remembers each room's name and stops, with an alert, if a number no longer goes with the same name.
+ *
  *  Works with bloodtick's "Roborock Robot Vacuum" driver (attributes: state, switch, battery, rooms,
  *  healthStatus, error, cleanArea, cleanTime; commands: appRoomClean, appDock, refresh).
  */
 import groovy.json.JsonSlurper
 import groovy.transform.Field
 
-@Field static final String APP_VERSION = "1.4.1"
+@Field static final String APP_VERSION = "1.4.2"
 // Robot states (driver reports them lowercased)
 @Field static final List CLEANING_STATES = ["room clean", "cleaning"]
 // Anything at or heading to the dock. Mid-room these come with in_cleaning still on.
@@ -66,6 +69,12 @@ def mainPage() {
                 paragraph "Pick the vacuum first."
             } else if (!rooms) {
                 paragraph "No rooms yet. They appear once the vacuum is signed in to Roborock and its <b>rooms</b> attribute is filled in."
+            } else if (roomChanges()) {
+                paragraph roomChangesHtml()
+                input "roomFix", "enum", title: "What should the app do? (applies when you click Done)", required: false, options: [
+                    "names": "The rooms got new numbers: match my settings and clean times by room name",
+                    "keep": "I only renamed or removed rooms: keep everything on the same numbers",
+                    "reset": "Start over: clear my room choices and clean times"]
             } else {
                 input "excludeRooms", "enum", title: "Never clean these rooms (closets, etc.)", options: rooms, multiple: true, required: false, submitOnChange: true
                 Map eligible = rooms.findAll { k, v -> !(k in excludedList()) }
@@ -92,7 +101,7 @@ def mainPage() {
         section("Maintenance") {
             input "btnSkip", "button", title: "Skip the next room (mark it cleaned now)"
             input "btnReset", "button", title: "Reset (forget all clean times)"
-            if (roomsMap()) input "forgetRooms", "enum", title: "Mark these rooms as not cleaned (applies when you click Done)", options: roomsMap(), multiple: true, required: false
+            if (roomsMap() && !roomChanges()) input "forgetRooms", "enum", title: "Mark these rooms as not cleaned (applies when you click Done)", options: roomsMap(), multiple: true, required: false
             input "logEnable", "bool", title: "Log activity", defaultValue: true
         }
     }
@@ -113,7 +122,12 @@ def updated() {
         addHistory("Marked as not cleaned: ${forget.collect { roomName(it) }.join(', ')}")
         app.removeSetting("forgetRooms")
     }
+    if (roomFix) {
+        if (roomChanges()) applyRoomFix(roomFix as String)
+        app.removeSetting("roomFix")
+    }
     initialize()
+    runIn(2, "updateLabel")      // again once any settings changed above have been saved
 }
 
 def initialize() {
@@ -126,6 +140,7 @@ def initialize() {
     if (state.lastCleaned == null) state.lastCleaned = [:]
     if (state.sessionDone == null) state.sessionDone = []
     if (state.history == null) state.history = []
+    trackRooms()
     if (triggerSw) subscribe(triggerSw, "switch", triggerHandler)
     if (vac) {
         subscribe(vac, "state", vacStateHandler)
@@ -143,6 +158,7 @@ def initialize() {
 def appButtonHandler(String btn) {
     switch (btn) {
         case "btnSkip":
+            if (roomChanges()) { addHistory("Can't skip a room until the changed rooms are sorted out (see Rooms)"); break }
             String id = pickNextRoom([])
             if (id) {
                 Map lc = state.lastCleaned ?: [:]
@@ -337,6 +353,7 @@ void roomEnded(String why) {
 // ---------------------------------------------------------------- core
 
 void nextOrFinish() {
+    if (stoppedForRoomChange()) return
     String id = pickNextRoom(state.sessionDone ?: [])
     if (id == null) {
         endSession("every room is done")
@@ -383,6 +400,7 @@ Boolean recentlyCleaned(String id, def hours) {
 }
 
 void startRoom(String id) {
+    if (stoppedForRoomChange()) return
     state.phase = "starting"
     state.currentRoom = id
     state.startAttempts = (state.startAttempts ?: 0) + 1
@@ -463,7 +481,7 @@ void endSession(String reason) {
     state.currentRoom = null
     state.startAttempts = 0
     addHistory("Session ended: ${reason}")
-    if (notifySummary) notify("Session ended: ${reason}. Next up: ${nextRoomName()}")
+    if (notifySummary) notify("Session ended: ${reason}. Next up: ${roomChanges() ? 'nothing until the rooms are sorted out' : nextRoomName()}")
     if (triggerSw?.currentValue("switch") == "on") {
         state.ignoreNextOff = true       // so the next "on" from Apple Home registers as a change
         triggerSw.off()
@@ -501,7 +519,87 @@ Map roomsMap() {
     return (state.roomsCache ?: [:]) as Map
 }
 
-String roomName(String id) { id ? (roomsMap()[id] ?: "segment ${id}") : "none" }
+String roomName(String id) { id ? ((state.knownRooms ?: [:])[id] ?: roomsMap()[id] ?: "segment ${id}") : "none" }
+
+// ---------------------------------------------------------------- room number check
+
+Boolean sameRoom(a, b) { a != null && b != null && a.toString().trim().equalsIgnoreCase(b.toString().trim()) }
+
+// Known rooms (number: name) whose number is gone or now has another name. Empty = safe to go by number.
+Map roomChanges() {
+    Map live = roomsMap()
+    if (!live) return [:]
+    return (state.knownRooms ?: [:]).findAll { id, name -> !sameRoom(live[id], name) }
+}
+
+// Remember the rooms while they still match. A room that's only new changes nothing for the others.
+void trackRooms() {
+    Map live = roomsMap()
+    if (!live || roomChanges()) return
+    Map known = state.knownRooms ?: [:]
+    List added = known ? live.findAll { id, name -> !known.containsKey(id) }.collect { id, name -> name } : []
+    if (added) addHistory("New on the robot's map: ${added.join(', ')}. Added to the rotation")
+    state.knownRooms = live
+}
+
+Boolean stoppedForRoomChange() {
+    Map changed = roomChanges()
+    if (!changed) { trackRooms(); return false }
+    problem("The robot's rooms changed (${changed.values().join(', ')}), so nothing more will be cleaned. Open Roborock Room Rotation in Hubitat to sort it out")
+    endSession("the robot's rooms changed")
+    return true
+}
+
+// Old number -> new number, for rooms whose name appears exactly once before and after.
+Map matchByName() {
+    Map live = roomsMap(), known = state.knownRooms ?: [:], to = [:]
+    known.each { id, name ->
+        List hits = live.findAll { k, v -> sameRoom(v, name) }.collect { k, v -> k }
+        Integer before = known.count { k, v -> sameRoom(v, name) } as Integer
+        if (hits.size() == 1 && before == 1) to[id] = hits[0]
+    }
+    return to
+}
+
+void applyRoomFix(String how) {
+    Map live = roomsMap(), known = state.knownRooms ?: [:], to = [:]
+    if (how == "names") to = matchByName()
+    else if (how == "keep") known.each { id, name -> if (live.containsKey(id)) to[id] = id }
+
+    List prio = priorityList(), excl = excludedList()
+    List lost = (prio + excl).findAll { !to[it] }.collect { roomName(it) }
+    List newPrio = prio.collect { to[it] }.findAll { it }, newExcl = excl.collect { to[it] }.findAll { it }
+    Integer oldCount = (priorityCount ?: 0) as Integer
+    if (oldCount > 0) (1..oldCount).each { app.removeSetting("priority${it}") }
+    newPrio.eachWithIndex { id, i -> app.updateSetting("priority${i + 1}", [type: "enum", value: id]) }
+    app.updateSetting("priorityCount", [type: "number", value: newPrio.size()])
+    if (newExcl) app.updateSetting("excludeRooms", [type: "enum", value: newExcl])
+    else app.removeSetting("excludeRooms")
+
+    Map lc = [:]
+    (state.lastCleaned ?: [:]).each { id, t -> if (to[id]) lc[to[id]] = t }
+    state.lastCleaned = lc
+    state.sessionDone = (state.sessionDone ?: []).collect { to[it] }.findAll { it }
+    if (state.currentRoom && to[state.currentRoom]) state.currentRoom = to[state.currentRoom]
+    state.knownRooms = live
+
+    String what = how == "names" ? "matched your settings and clean times by room name" : how == "keep" ? "kept your settings on the same numbers" : "cleared your room choices and clean times"
+    addHistory("Rooms changed: ${what}")
+    if (lost && how != "reset") addHistory("CHECK YOUR ROOMS: no match for ${lost.join(', ')}, so the always-first or never-clean choice for it is gone")
+}
+
+String roomChangesHtml() {
+    Map live = roomsMap(), to = matchByName()
+    StringBuilder sb = new StringBuilder()
+    sb << "<b style='color:#c00'>The robot's rooms changed, so the app won't clean until you choose what to do.</b> "
+    sb << "This happens after remapping, or when rooms are renamed, removed, split or merged in the Roborock app.<br>"
+    sb << "<table style='margin-top:6px'><tr><th align='left'>Number</th><th align='left'>Was</th><th align='left'>Now</th><th align='left'>That name is now</th></tr>"
+    roomChanges().each { id, name ->
+        sb << "<tr><td>${id}</td><td>${name}</td><td>${live[id] ?: 'gone'}</td><td>${to[id] ? 'number ' + to[id] : 'not found'}</td></tr>"
+    }
+    sb << "</table><small>A room with no match loses its always-first or never-clean choice. Check your choices again after clicking Done.</small>"
+    return sb.toString()
+}
 
 Integer battery() { ((vac?.currentValue("battery") ?: 0) as Integer) }
 
@@ -515,6 +613,10 @@ String nextRoomName() { roomName(pickNextRoom([])) }
 
 void updateLabel() {
     String s
+    if (state.phase in [null, "idle"] && roomChanges()) {
+        app.updateLabel("Roborock Room Rotation (stopped: rooms changed, open to fix)")
+        return
+    }
     switch (state.phase) {
         case "starting":   s = "starting ${roomName(state.currentRoom)}"; break
         case "cleaning":   s = "cleaning ${roomName(state.currentRoom)}"; break
@@ -529,9 +631,10 @@ String statusHtml() {
     StringBuilder sb = new StringBuilder()
     sb << "<b>Now:</b> ${state.phase ?: 'idle'}"
     if (state.currentRoom) sb << " (${roomName(state.currentRoom)})"
-    sb << "<br><b>Next room:</b> ${nextRoomName()}"
+    Boolean changed = roomChanges() as Boolean
+    sb << "<br><b>Next room:</b> ${changed ? 'none, the robot\'s rooms changed (see Rooms below)' : nextRoomName()}"
     if (vac) sb << "<br><b>Robot:</b> ${vac.currentValue('state') ?: '?'}, ${battery()}% battery"
-    List rows = priorityList().collect { [it, "always first"] } + rotationQueue().collect { [it, "rotation"] } + excludedList().collect { [it, "never cleaned"] }
+    List rows = changed ? [] : priorityList().collect { [it, "always first"] } + rotationQueue().collect { [it, "rotation"] } + excludedList().collect { [it, "never cleaned"] }
     if (rows) {
         String next = pickNextRoom([])
         sb << "<br><table style='margin-top:6px'><tr><th align='left'>Queue</th><th align='left'>Room</th><th align='left'>Type</th><th align='left'>Last cleaned by this app</th></tr>"
