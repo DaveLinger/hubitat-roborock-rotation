@@ -27,6 +27,7 @@ metadata {
         command "simulateLowBatteryReturn"
         command "simulateStaleOff"
         command "simulateSwallowNext"
+        command "setRooms", [[name: "Rooms*", type: "STRING", description: "New room list as JSON, e.g. {\"16\":\"Kitchen\"}"]]
     }
     preferences {
         input "roomSecs", "number", title: "Seconds to clean one room", defaultValue: 30
@@ -171,6 +172,7 @@ def lowBatResume(data) {
     later(10, "finishRoom")
     sendEvent(name: "state", value: "room clean")
 }
+def setRooms(String json) { sendEvent(name: "rooms", value: json) }   // e.g. after a remap
 def simulateSwallowNext() { state.swallowNext = true }
 def resumeOld(data) {
     if (stale(data)) return
